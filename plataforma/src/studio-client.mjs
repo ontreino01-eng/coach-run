@@ -2,7 +2,7 @@ import {CONFIG} from '../config.public.mjs';
 import {api,auth} from './client.mjs';
 import {DomainError,demoAssessment,normalizeAssessment,screeningDecision} from './assessment.mjs';
 import {createProposal,validateSessionLog} from './engine.mjs';
-import {uid,clone,studentInput,publicStudent,coachPreferences,validateItem,validateSubmission,studioProposal,needsHistoryReview} from './studio-core.mjs';
+import {uid,clone,studentInput,publicStudent,coachPreferences,validateItem,validateSubmission,studioProposal,needsHistoryReview,projectStudentItem,checkCycleWrite,CYCLE_BLOCKS,customCatalogFromItems,checkCustomExerciseEdit} from './studio-core.mjs';
 
 const KEY='base_studio_demo_v2',COACH='33333333-3333-4333-8333-333333333333';
 const now=()=>new Date().toISOString();
@@ -39,14 +39,22 @@ export function studioRepository({role='coach',studentId=null}={}){
     const d=db();
     if(role==='student'&&!['studio_snapshot','studio_save','studio_file','studio_upload','studio_export','studio_accept'].includes(action))throw new DomainError('forbidden','Ação do professor.',403);
     switch(action){
-      case 'studio_snapshot':return clone({role,students:role==='coach'?d.students:[publicStudent(selected())],items:[...d.items].reverse().filter(i=>role==='coach'||i.student_id===selected().id&&i.published),settings:role==='coach'?d.settings:null,isDemo:true,user:{id:role==='coach'?COACH:selected().user_id,email:role==='coach'?'professor@example.test':selected().email}});
+      case 'studio_snapshot':{
+        const student=selected(),a=latestAssessment(student),past=d.items.filter(i=>i.student_id===student.id);
+        const screen=a?screeningDecision(a.data.assessment):null,blocked=role==='student'&&a&&(screen.status==='clinical_review'||a.data.review?.status==='hold'||screen.status==='professional_review'&&a.data.review?.status!=='approved'||needsHistoryReview(past,a));
+        const list=[...d.items].reverse().filter(i=>role==='coach'||i.student_id===student.id&&i.published&&(i.kind!=='routine'||!blocked&&(!a||i.data.assessmentId===a.id)));
+        return clone({role,students:role==='coach'?d.students:[publicStudent(student)],items:list.map(i=>role==='student'?projectStudentItem(i):i),trainingBlocked:Boolean(blocked),settings:role==='coach'?d.settings:null,isDemo:true,user:{id:role==='coach'?COACH:student.user_id,email:role==='coach'?'professor@example.test':student.email}});
+      }
       case 'studio_student':{if(payload.id){const s=d.students.find(x=>x.id===payload.id);if(!s||s.version!==payload.version)throw new DomainError('conflict','Atualize o cadastro.');Object.assign(s,studentInput(payload.student),{version:s.version+1});persist();return {student:clone(s)};}const s={...studentInput(payload.student),id:uid(),coach_id:COACH,user_id:null,version:1,created_at:now()};d.students.push(s);persist();return {student:clone(s)};}
       case 'studio_save':{
         const s=d.students.find(x=>x.id===payload.studentId),a=s?latestAssessment(s):null;
         if(role==='student'&&(!s||s.id!==selected().id))throw new DomainError('forbidden','Registro indisponível.');
-        let data=validateItem(payload.kind,payload.data,{role,assessment:a?.data.assessment,restrictions:d.settings.data.preferences});
+        let data=validateItem(payload.kind,payload.data,{role,assessment:a?.data.assessment,restrictions:d.settings.data.preferences,custom:customCatalogFromItems(d.items)});
+        if(payload.kind==='assessment'||payload.kind==='cycle_followup')checkCycleWrite(d.items.filter(i=>i.student_id===s.id),payload.kind,data,Boolean(payload.id),role);
+        if(payload.kind==='cycle_followup')payload.published=data.share===true;
+        if(payload.kind==='exercise')checkCustomExerciseEdit(payload.id?own(payload.id):null,data);
         if(payload.kind==='routine'&&payload.published){if(needsHistoryReview(d.items.filter(i=>i.student_id===s.id),a))throw new DomainError('history_review','Registre e revise uma nova avaliação.');const screen=screeningDecision(a.data.assessment);if(screen.status==='clinical_review'||a.data.review?.status==='hold'||screen.status==='professional_review'&&a.data.review?.status!=='approved')throw new DomainError('assessment_review_required','Revise a avaliação antes de liberar.');if(!data.reviewNote||data.reviewNote.length<10)throw new DomainError('review_note_required','Registre o motivo da liberação.');data.plan.status='approved';}
-        if(payload.kind==='session'){const r=own(data.routineId),errors=validateSessionLog(data,r.data.plan);if(errors.length)throw new DomainError('log_invalid','Confira a sessão.',422,errors);if(d.items.some(i=>i.kind==='session'&&i.student_id===s.id&&i.data.routineId===data.routineId&&i.data.week===data.week&&i.data.sessionId===data.sessionId))throw new DomainError('duplicate_session','Esta sessão já está registrada.');data.completed=data.entries.every(e=>e.sets.every(x=>x.reps>0));data.routineVersion=r.version;data.prescriptionSnapshot=clone(r.data.plan.weeks.find(w=>w.number===data.week).sessions.find(x=>x.id===data.sessionId));}
+        if(payload.kind==='session'){const r=own(data.routineId),errors=validateSessionLog(data,r.data.plan);if(errors.length)throw new DomainError('log_invalid','Confira a sessão.',422,errors);if(d.items.some(i=>i.kind==='session'&&i.student_id===s.id&&i.data.routineId===data.routineId&&i.data.week===data.week&&i.data.sessionId===data.sessionId))throw new DomainError('duplicate_session','Esta sessão já está registrada.');data.completed=data.entries.every(e=>!e.skipped&&e.sets.length===r.data.plan.weeks.find(w=>w.number===data.week).sessions.find(x=>x.id===data.sessionId).exercises.find(x=>x.exerciseId===e.exerciseId).sets&&e.sets.every(x=>x.reps>0));data.routineVersion=r.version;data.prescriptionSnapshot=clone(r.data.plan.weeks.find(w=>w.number===data.week).sessions.find(x=>x.id===data.sessionId));data.customExercises=(r.data.plan.customExercises||[]).filter(e=>data.prescriptionSnapshot.exercises.some(x=>x.exerciseId===e.id));}
         if(payload.kind==='message'){data.authorRole=role;data.sentAt=now();}
         if(payload.kind==='submission'){if(d.items.some(i=>i.kind==='submission'&&i.student_id===s.id&&i.data.formId===data.formId))throw new DomainError('already_answered','Este formulário já foi respondido.');const f=own(data.formId);data=validateSubmission(data,f.data.form);data.form=f.data.form;}
         if(payload.kind==='appointment'&&data.status!=='cancelled'&&d.items.some(i=>i.id!==payload.id&&i.kind==='appointment'&&i.data.status!=='cancelled'&&new Date(i.data.startsAt)<new Date(data.endsAt)&&new Date(i.data.endsAt)>new Date(data.startsAt)))throw new DomainError('schedule_conflict','Horário já ocupado.');
@@ -60,15 +68,16 @@ export function studioRepository({role='coach',studentId=null}={}){
         const {plan}=studioProposal(a.data.assessment,d.settings.data.preferences,d.items.filter(i=>i.student_id===s.id),{clearance:a.data.review.status==='approved',historyReviewedAt:a.data.review.status==='approved'?a.data.review.reviewedAt:null});
         return save('routine',{title:'Novo ciclo',assessmentId:a.id,startsOn:now(),endsOn:new Date(Date.now()+28*864e5).toISOString(),plan,origin:'professional_template',reviewNote:''},s.id,false);
       }
+      case 'studio_cycle_share':{const a=own(payload.id);if(a.kind!=='assessment'||!a.data.cycle||a.version!==payload.version||!Array.isArray(payload.share)||payload.share.some(x=>!CYCLE_BLOCKS.includes(x)))throw new DomainError('forbidden','Registro indisponível.');a.data.cycle.share=[...new Set(payload.share)];a.version++;persist();return {item:clone(a)};}
       case 'studio_review_assessment':{const a=own(payload.id);if(screeningDecision(a.data.assessment).status==='clinical_review'&&payload.decision==='approved')throw new DomainError('clinical_review','Atualize a avaliação após orientação de saúde.');a.data.review={status:payload.decision,note:payload.note,reviewedAt:now()};a.version++;persist();return {item:clone(a)};}
-      case 'studio_copy':{const source=own(payload.id),s=d.students.find(x=>x.id===payload.studentId),a=latestAssessment(s),data=clone(source.data);data.assessmentId=a?.id;data.title+=' · cópia';data.origin='copy';data.reviewNote='';validateItem('routine',data,{assessment:a?.data.assessment,restrictions:d.settings.data.preferences});return save('routine',data,s.id,false);}
+      case 'studio_copy':{const source=own(payload.id),s=d.students.find(x=>x.id===payload.studentId),a=latestAssessment(s),data=clone(source.data);data.assessmentId=a?.id;data.title+=' · cópia';data.origin='copy';data.reviewNote='';validateItem('routine',data,{assessment:a?.data.assessment,restrictions:d.settings.data.preferences,custom:customCatalogFromItems(d.items)});return save('routine',data,s.id,false);}
       case 'studio_assign_form':{const f=own(payload.id);return save('notification',{title:f.data.title,text:'Responda ao questionário do professor.',type:'form_assignment',form:clone(f.data)},payload.studentId,true);}
       case 'studio_invite':return {token:'exemplo-convite-nao-valido-em-producao',expiresAt:new Date(Date.now()+7*864e5).toISOString()};
       case 'studio_accept':return {ok:true};
-      case 'studio_delete':{const r=own(payload.id);if(['assessment','session','invoice'].includes(r.kind))throw new DomainError('history_protected','Histórico protegido.');d.items=d.items.filter(i=>i.id!==r.id);persist();return {ok:true};}
+      case 'studio_delete':{const r=own(payload.id);if(['assessment','session','invoice','cycle_followup'].includes(r.kind))throw new DomainError('history_protected','Histórico protegido.');d.items=d.items.filter(i=>i.id!==r.id);persist();return {ok:true};}
       case 'studio_upload':{
-        const data=validateItem('resource',{title:payload.title,fileType:payload.mime==='application/pdf'?'pdf':'image',mime:payload.mime,size:Math.floor(payload.base64.length*3/4),storagePath:'demo/'+uid(),consent:payload.photoConsent});
-        const r=save('resource',data,payload.studentId,true);db().items.find(i=>i.id===r.item.id).demoFile=`data:${payload.mime};base64,${payload.base64}`;persist();return r;
+        if(payload.mime?.startsWith('image/')&&payload.photoConsent!==true)throw new DomainError('consent_required','Confirme a autorização da foto.');const data=validateItem('resource',{assessmentId:payload.assessmentId,title:payload.title,fileType:payload.mime==='application/pdf'?'pdf':'image',mime:payload.mime,size:Math.floor(payload.base64.length*3/4),storagePath:'demo/'+uid(),consent:payload.photoConsent});
+        const r=save('resource',data,payload.studentId,role==='student'||(!payload.mime?.startsWith('image/')&&!payload.assessmentId)||payload.shareWithStudent===true);db().items.find(i=>i.id===r.item.id).demoFile=`data:${payload.mime};base64,${payload.base64}`;persist();return r;
       }
       case 'studio_file':{const r=own(payload.id);return {url:r.demoFile||'',expiresIn:0};}
       case 'studio_export':return {format:'base-studio-demo-export-v2',exportedAt:now(),...await call('studio_snapshot')};

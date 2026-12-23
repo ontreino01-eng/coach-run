@@ -16,9 +16,9 @@ export const RULES=Object.freeze({
 });
 
 function safeClone(x){return JSON.parse(JSON.stringify(x));}
-export function eligibleCatalog(a,restrictions={}){
+export function eligibleCatalog(a,restrictions={},custom=[],manual=false){
   const eq=new Set(a.profile.equipment),level=LEVEL[a.profile.experience];
-  return CATALOG.filter(x=>x.level<=level && x.equipment.every(k=>eq.has(k)) && !restrictions.excludedExerciseIds?.includes(x.id) && !restrictions.excludedPatterns?.includes(x.pattern));
+  return [...CATALOG,...custom].filter(x=>(manual||!x.groupSource)&&x.level<=level && x.equipment.every(k=>eq.has(k)) && !restrictions.excludedExerciseIds?.includes(x.id) && !restrictions.excludedPatterns?.includes(x.pattern));
 }
 function chooseSpaced(days,count){
   if(days.length<=count)return [...days];
@@ -58,19 +58,20 @@ function prescription(ex,a){
   const sets=beginner?2:(a.profile.minutes<=30?2:3);
   return {exerciseId:ex.id,sets,repsMin:ex.unit==='seconds'?15:ex.unit==='meters'?15:heavy?5:ex.pattern==='calf'?10:8,repsMax:ex.unit==='seconds'?30:ex.unit==='meters'?30:heavy?8:ex.pattern==='calf'?20:12,rir:ex.unit!=='reps'?null:beginner?4:advanced&&a.profile.goal==='hypertrophy'?2:3,restSeconds:heavy?150:compound?120:90,evidenceIds:compound?['E01','E05','E08']:['E01','E06'],reason:'Padrão compatível com os recursos informados. Dose inicial a revisar conforme execução e registros.'};
 }
-export function estimateSessionMinutes(exercises){
+export function exerciseById(id,custom=[]){return CATALOG_BY_ID.get(id)||custom.find(x=>x.id===id);}
+export function estimateSessionMinutes(exercises,custom=[]){
   let seconds=300; // Aproximação para preparação e séries de familiarização.
   for(const item of exercises){
-    const ex=CATALOG_BY_ID.get(item.exerciseId);if(!ex)continue;
+    const ex=exerciseById(item.exerciseId,custom);if(!ex)continue;
     const execution=(ex.unit==='seconds'?item.repsMax:ex.unit==='meters'?item.repsMax*1.5:item.repsMax*3.5)*(ex.laterality==='per_side'?2:1);
     seconds+=item.sets*execution+Math.max(0,item.sets-1)*item.restSeconds+60;
   }
   return Math.ceil(seconds/60);
 }
-export function weeklyVolume(sessions){
+export function weeklyVolume(sessions,custom=[]){
   const out={};
   for(const s of sessions)for(const item of s.exercises){
-    const ex=CATALOG_BY_ID.get(item.exerciseId);if(!ex||ex.pattern==='mobility')continue;
+    const ex=exerciseById(item.exerciseId,custom);if(!ex||ex.pattern==='mobility')continue;
     for(const m of ex.primary)out[m]=(out[m]||0)+item.sets;
     for(const m of ex.secondary)out[m]=(out[m]||0)+item.sets*.5;
   }
@@ -121,8 +122,8 @@ export function manualScheduleFor(a){return [...a.profile.days].sort((a,b)=>a-b)
 export function createManualPlan(a,now=new Date()){
   return {version:ENGINE_VERSION,evidenceVersion:EVIDENCE_VERSION,cycle:1,createdAt:now.toISOString(),durationDays:28,source:'manual',status:'draft',rationale:'',warnings:[],rules:[],weeks:Array.from({length:4},(_,i)=>({number:i+1,focus:'Prescrição individual',note:'Siga a orientação do professor.',sessions:manualScheduleFor(a)}))};
 }
-export function validatePlan(plan,a,{restrictions={},manual=false}={}){
-  const errors=[],c=constraintsFor(a,{restrictions}),pool=new Set(eligibleCatalog(a,restrictions).map(x=>x.id)),schedule=manual?manualScheduleFor(a):scheduleFor(a);
+export function validatePlan(plan,a,{restrictions={},manual=false,custom=[]}={}){
+  const errors=[],c=constraintsFor(a,{restrictions}),pool=new Set(eligibleCatalog(a,restrictions,custom,manual).map(x=>x.id)),schedule=manual?manualScheduleFor(a):scheduleFor(a);
   if(!plan||!Array.isArray(plan.weeks)||plan.weeks.length!==4)return ['O ciclo precisa ter quatro semanas.'];
   if(typeof plan.rationale!=='string'||plan.rationale.length<10||plan.rationale.length>1200)errors.push('Justificativa inválida.');
   const allIds=new Set(EVIDENCE.map(x=>x.id));
@@ -136,14 +137,15 @@ export function validatePlan(plan,a,{restrictions={},manual=false}={}){
       if(!Array.isArray(s.exercises)||s.exercises.length<(manual?1:2)||s.exercises.length>c.maxExercises){errors.push('Número de exercícios fora dos limites.');return;}
       const seen=new Set();
       for(const x of s.exercises){
-        const ex=CATALOG_BY_ID.get(x.exerciseId);
+        const ex=exerciseById(x.exerciseId,custom);
         if(!ex||!pool.has(x.exerciseId)){errors.push(`Exercício indisponível ou incompatível: ${x.exerciseId}`);continue;}
         if(seen.has(ex.id))errors.push('Exercício duplicado na mesma sessão.');seen.add(ex.id);
         if(!Number.isInteger(x.sets)||x.sets<1||x.sets>c.maxSets)errors.push(`Séries fora do limite: ${ex.name}`);
-        const minRep=ex.unit==='reps'?5:10,maxRep=ex.unit==='reps'?20:45;
+        const minRep=manual?1:ex.unit==='reps'?5:10,maxRep=manual?ex.unit==='reps'?100:180:ex.unit==='reps'?20:45;
         if(!Number.isInteger(x.repsMin)||!Number.isInteger(x.repsMax)||x.repsMin<minRep||x.repsMax>maxRep||x.repsMax<x.repsMin)errors.push(`Faixa de repetições/tempo inválida: ${ex.name}`);
         if(ex.unit==='reps'?(!Number.isInteger(x.rir)||x.rir<c.minRir||x.rir>c.maxRir):x.rir!==null)errors.push(`Esforço fora do limite: ${ex.name}`);
-        if(!Number.isInteger(x.restSeconds)||x.restSeconds<60||x.restSeconds>240)errors.push(`Intervalo inválido: ${ex.name}`);
+        if(!Number.isInteger(x.restSeconds)||x.restSeconds<(manual?15:60)||x.restSeconds>(manual?600:240))errors.push(`Intervalo inválido: ${ex.name}`);
+        if(x.targetLoadKg!==undefined&&x.targetLoadKg!==null&&(!Number.isFinite(x.targetLoadKg)||x.targetLoadKg<0||x.targetLoadKg>600))errors.push('Carga indicada inválida.');
         if(!Array.isArray(x.evidenceIds)||x.evidenceIds.length<1||x.evidenceIds.some(id=>!allIds.has(id)))errors.push('Referência científica desconhecida.');
         if(typeof x.reason!=='string'||x.reason.length<5||x.reason.length>400)errors.push('Explicação de exercício inválida.');
       }
@@ -155,9 +157,9 @@ export function validatePlan(plan,a,{restrictions={},manual=false}={}){
         const patterns=s.exercises.map(x=>CATALOG_BY_ID.get(x.exerciseId)?.pattern);
         for(const required of ['squat','hinge','horizontal_push','horizontal_pull'])if(schedule[j].patterns.includes(required)&&!patterns.includes(required))errors.push(`Padrão da divisão ausente: ${required}`);
       }
-      if(estimateSessionMinutes(s.exercises)>c.maxSessionMinutes)errors.push(`Sessão acima do tempo estimado: semana ${i+1}, ${s.id}.`);
+      if(estimateSessionMinutes(s.exercises,custom)>c.maxSessionMinutes)errors.push(`Sessão acima do tempo estimado: semana ${i+1}, ${s.id}.`);
     });
-    for(const [muscle,sets]of Object.entries(weeklyVolume(week.sessions)))if(sets>c.maxMuscleSets)errors.push(`Volume acima do teto de revisão em ${muscle}: ${sets}.`);
+    for(const [muscle,sets]of Object.entries(weeklyVolume(week.sessions,custom)))if(sets>c.maxMuscleSets)errors.push(`Volume acima do teto de revisão em ${muscle}: ${sets}.`);
     const weekPatterns=week.sessions.flatMap(s=>s.exercises.map(x=>CATALOG_BY_ID.get(x.exerciseId)?.pattern));
     for(const p of ['squat','hinge','horizontal_push','horizontal_pull'])if(!manual&&!weekPatterns.includes(p))errors.push(`Padrão básico ausente na semana: ${p}`);
   });
@@ -184,16 +186,20 @@ export function validateSessionLog(input,plan){
   if(!Number.isInteger(input.durationMinutes)||input.durationMinutes<1||input.durationMinutes>180)errors.push('Confira a duração registrada.');
   if(typeof input.notes!=='string'||input.notes.length>600)errors.push('Observação muito longa.');
   if(!Array.isArray(input.entries)||input.entries.length!==session.exercises.length)return [...errors,'Registre os exercícios da sessão.'];
-  const seen=new Set();
+  const seen=new Set();let performedCount=0;
   for(const e of input.entries){
     const prescribed=session.exercises.find(x=>x.exerciseId===e.exerciseId);
     if(!prescribed||seen.has(e.exerciseId)){errors.push('Exercício repetido ou fora da sessão.');continue;}seen.add(e.exerciseId);
+    if(e.skipped===true){if(!Array.isArray(e.sets)||e.sets.length!==0)errors.push('Exercício não realizado não pode ter séries preenchidas.');continue;}
     if(!Array.isArray(e.sets)||e.sets.length<1||e.sets.length>prescribed.sets){errors.push('Quantidade de séries inválida.');continue;}
+    performedCount+=e.sets.length;const numbered=e.sets.some(s=>s.setNumber!==undefined),seenSet=new Set();
     for(const s of e.sets){
-      const repsUnit=CATALOG_BY_ID.get(e.exerciseId).unit==='reps';
-      if(!Number.isFinite(s.reps)||s.reps<0||s.reps>200||!Number.isFinite(s.load)||s.load<0||s.load>600||(repsUnit?(!Number.isInteger(s.rir)||s.rir<0||s.rir>10):s.rir!==null))errors.push('Valores de série inválidos.');
+      if(numbered&&(!Number.isInteger(s.setNumber)||s.setNumber<1||s.setNumber>prescribed.sets||seenSet.has(s.setNumber)))errors.push('Número de série inválido ou repetido.');seenSet.add(s.setNumber);
+      const definition=exerciseById(e.exerciseId,plan.customExercises||[]);if(!definition){errors.push('Exercício desconhecido no treino publicado.');continue;}const repsUnit=definition.unit==='reps';
+      if(!Number.isFinite(s.reps)||s.reps<=0||s.reps>200||!Number.isFinite(s.load)||s.load<0||s.load>600||(repsUnit?(!Number.isInteger(s.rir)||s.rir<0||s.rir>10):s.rir!==null))errors.push('Valores de série inválidos.');
     }
   }
+  if(!performedCount&&!input.pain&&input.techniqueOk!==false)errors.push('Registre pelo menos uma série realizada; se interrompeu por dor ou dificuldade, informe isso.');
   return [...new Set(errors)];
 }
 export function cycleCanAdvance(plan,logs,latestAssessmentDate,now=new Date()){

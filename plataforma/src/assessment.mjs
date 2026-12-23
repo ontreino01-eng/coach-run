@@ -10,7 +10,7 @@ export const EQUIPMENT = {
   cable:'Polia', pullup_bar:'Barra fixa apropriada', leg_press:'Leg press',
   leg_extension:'Cadeira extensora', leg_curl:'Mesa flexora deitada', seated_leg_curl:'Flexora sentada',
   chest_press:'Máquina de supino', row_machine:'Máquina de remada',
-  pulldown:'Puxada alta', shoulder_press:'Máquina de desenvolvimento', calf_machine:'Máquina de panturrilha'
+  pulldown:'Puxada alta', shoulder_press:'Máquina de desenvolvimento', calf_machine:'Máquina de panturrilha',incline_bench:'Banco inclinado',decline_bench:'Banco declinado',pec_deck:'Voador / peck deck',t_bar:'Cavalinho',ez_bar:'Barra W',preacher_bench:'Banco Scott',dip_machine:'Máquina de mergulho',hack_squat:'Hack squat',smith:'Smith',abductor_machine:'Cadeira abdutora',adductor_machine:'Cadeira adutora',ankle_strap:'Tornozeleira para polia',roman_bench:'Banco romano',step:'Degrau/step firme',box:'Caixa de salto apropriada',nordic_anchor:'Apoio apropriado para Nordic',trap_bar:'Trap bar',ab_wheel:'Roda abdominal',small_ball:'Bola pequena'
 };
 export class DomainError extends Error {
   constructor(code, message, status=400, details=[]) { super(message); this.code=code; this.status=status; this.details=details; }

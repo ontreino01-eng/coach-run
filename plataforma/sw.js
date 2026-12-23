@@ -1,7 +1,7 @@
 // Root deployment: cache only the public app shell, never user data.
 const ROOT=new URL(self.registration.scope).pathname==='/';
 const PREFIX=ROOT?'base-do-corre-studio-shell-':'base-do-corre-studio-stage-';
-const CACHE=PREFIX+'20261223-v2';
+const CACHE=PREFIX+'20261223-v3-catalogo';
 const STATIC=['./','./index.html','./professor.html','./aluno.html','./assets/theme.css','./assets/icon.svg','./assets/studio.css','./config.public.mjs','./src/hub.mjs','./src/client.mjs','./src/assessment.mjs','./src/engine.mjs','./src/catalog.mjs','./src/evidence.mjs','./src/studio-app.mjs','./src/studio-client.mjs','./src/studio-core.mjs'];
 const allowed=()=>new Set(STATIC.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(STATIC)).then(()=>self.skipWaiting())));

@@ -10,3 +10,5 @@ body.studio{margin:0;background:var(--st-bg);color:var(--st-ink);font:15px/1.55 
 @media print{.st-sidebar,.st-top,.st-demo,.st-footer,.st-actions,.st-tabs,.st-btn,.st-timer{display:none!important}.st-shell{display:block}.st-main{padding:0;max-width:none}.st-card{break-inside:avoid;background:white}.st-dialog{position:absolute;inset:0;max-height:none;width:100%;overflow:visible}.st-modal-head{position:static}.st-print-head{display:block}.st-close{display:none}.st-toast{display:none}}
 
 [hidden]{display:none!important}
+
+@media print{body:has(.st-dialog[open]) .st-shell{display:none!important}body:has(.st-dialog[open]) .st-dialog{position:static;max-height:none;max-width:none;width:100%;margin:0;box-shadow:none;overflow:visible}body:has(.st-dialog[open]) .st-dialog::backdrop{display:none}.st-table-wrap{overflow:visible}.st-table tr{break-inside:avoid}}
