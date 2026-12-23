@@ -1,3 +1,4 @@
+import {rememberCallbackRole,classifyCallback} from './access-core.mjs';
 import {CONFIG} from '../config.public.mjs';
 import {DomainError,normalizeAssessment,demoAssessment,screeningDecision,validateAssessment} from './assessment.mjs';
 import {createProposal,validateSessionLog,cycleCanAdvance} from './engine.mjs';
@@ -101,21 +102,23 @@ export const auth={
   },
   async signUp(email,password,redirectPage='treino.html'){
     if(isDemo)throw new DomainError('demo_mode','A demonstração não cria contas.');
-    if(CONFIG.studioOnly&&redirectPage!=='aluno.html'||!['treino.html','aluno.html','professor.html'].includes(redirectPage))throw new DomainError('redirect_invalid','Destino inválido.');
-    const redirect=new URL('./'+redirectPage,document.baseURI).href.split('#')[0];
+    if(CONFIG.studioOnly&&!['aluno.html','professor.html'].includes(redirectPage)||!['treino.html','aluno.html','professor.html'].includes(redirectPage))throw new DomainError('redirect_invalid','Destino inválido.');
+    rememberCallbackRole(localStorage,redirectPage);const redirect=new URL('./'+redirectPage,document.baseURI).href.split('#')[0];
     const s=await authRequest(`signup?redirect_to=${encodeURIComponent(redirect)}`,{email:email.trim().toLowerCase(),password});
     if(s.access_token){keepSession(s);if(!CONFIG.studioOnly)await repository.refresh();return {signedIn:true};}
     return {signedIn:false};
   },
-  async recover(email,redirectPage='treino.html'){if(!['treino.html','aluno.html','professor.html'].includes(redirectPage))throw new DomainError('redirect_invalid','Destino inválido.');const redirect=new URL('./'+redirectPage,document.baseURI).href.split('#')[0];await authRequest(`recover?redirect_to=${encodeURIComponent(redirect)}`,{email:email.trim().toLowerCase()});},
+  async recover(email,redirectPage='treino.html'){if(!['treino.html','aluno.html','professor.html'].includes(redirectPage))throw new DomainError('redirect_invalid','Destino inválido.');rememberCallbackRole(localStorage,redirectPage);const redirect=new URL('./'+redirectPage,document.baseURI).href.split('#')[0];await authRequest(`recover?redirect_to=${encodeURIComponent(redirect)}`,{email:email.trim().toLowerCase()});},
   async handleRedirect(){
     if(isDemo)return false;
     const params=new URLSearchParams(location.hash.slice(1));
+    if(classifyCallback(location.hash)==='error'){history.replaceState(null,'',location.pathname);throw new DomainError('invalid_session','O link de acesso não pôde ser confirmado.');}
     if(!params.has('access_token'))return false;
-    const token=params.get('access_token');
+    const token=params.get('access_token'),recovery=params.get('type')==='recovery';
+    history.replaceState(null,'',location.pathname);
     const user=await authRequest('user',null,'GET',token);
     keepSession({access_token:token,refresh_token:params.get('refresh_token'),expires_in:Number(params.get('expires_in')||3600),user});
-    const recovery=params.get('type')==='recovery';history.replaceState(null,'',location.pathname+(recovery?'#nova-senha':'#inicio'));return recovery;
+    history.replaceState(null,'',location.pathname+(recovery?'#nova-senha':'#inicio'));return recovery;
   },
   async updatePassword(password){await authRequest('user',{password},'PUT',await accessToken());},
   async signOut(){

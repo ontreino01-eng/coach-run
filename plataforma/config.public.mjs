@@ -11,5 +11,5 @@ export const CONFIG = Object.freeze({
   privacyUrl: './privacidade.html',
   professionalName: 'Jonadabe',
   studioOnly: true, // Portal de acompanhamento profissional; sem checkout ou avaliação pública.
-  version: '2026-12-23-v3-catalogo'
+  version: '2026-12-23-v4-acesso'
 });

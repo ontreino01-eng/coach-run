@@ -1,8 +1,8 @@
 // Root deployment: cache only the public app shell, never user data.
 const ROOT=new URL(self.registration.scope).pathname==='/';
 const PREFIX=ROOT?'base-do-corre-studio-shell-':'base-do-corre-studio-stage-';
-const CACHE=PREFIX+'20261223-v3-catalogo';
-const STATIC=['./','./index.html','./professor.html','./aluno.html','./assets/theme.css','./assets/icon.svg','./assets/studio.css','./config.public.mjs','./src/hub.mjs','./src/client.mjs','./src/assessment.mjs','./src/engine.mjs','./src/catalog.mjs','./src/evidence.mjs','./src/studio-app.mjs','./src/studio-client.mjs','./src/studio-core.mjs'];
+const CACHE=PREFIX+'20261223-v4-login';
+const STATIC=['./','./index.html','./professor.html','./aluno.html','./assets/theme.css','./assets/icon.svg','./assets/studio.css','./config.public.mjs','./src/hub.mjs','./src/access-core.mjs','./src/client.mjs','./src/assessment.mjs','./src/engine.mjs','./src/catalog.mjs','./src/evidence.mjs','./src/studio-app.mjs','./src/studio-client.mjs','./src/studio-core.mjs'];
 const allowed=()=>new Set(STATIC.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(STATIC)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(k=>k!==CACHE&&(k.startsWith(PREFIX)||(ROOT&&(k==='base-do-corre-partner-20261020-v1'||k.startsWith('base-treino-shell-')||k.startsWith('base-do-corre-studio-stage-'))))).map(k=>caches.delete(k)));await self.clients.claim();})()));
