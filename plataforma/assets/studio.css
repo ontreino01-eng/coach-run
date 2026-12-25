@@ -12,3 +12,14 @@ body.studio{margin:0;background:var(--st-bg);color:var(--st-ink);font:15px/1.55 
 [hidden]{display:none!important}
 
 @media print{body:has(.st-dialog[open]) .st-shell{display:none!important}body:has(.st-dialog[open]) .st-dialog{position:static;max-height:none;max-width:none;width:100%;margin:0;box-shadow:none;overflow:visible}body:has(.st-dialog[open]) .st-dialog::backdrop{display:none}.st-table-wrap{overflow:visible}.st-table tr{break-inside:avoid}}
+
+/* Assessment: keep each measurement and its comparison control together.
+   Two columns preserve right/left pairs; stack on narrow screens. */
+.st-cycle-composition{display:grid;gap:14px;min-width:0}
+.st-cycle-composition h4{margin-top:6px;letter-spacing:0}
+.st-cycle-composition .st-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.st-cycle-metric{display:grid;align-content:start;gap:7px;min-width:0;padding:12px;border:1px solid var(--st-line);border-radius:9px;background:var(--st-paper)}
+.st-cycle-metric>label{min-width:0;overflow-wrap:anywhere}
+.st-cycle-metric .st-cycle-compare{align-items:center;font-size:12px;color:var(--st-muted);line-height:1.4;cursor:pointer}
+.st-cycle-metric .st-cycle-compare input{margin:0;flex-shrink:0}
+@media(max-width:560px){.st-cycle-composition .st-metric-grid,.st-cycle-composition>.st-fields{grid-template-columns:minmax(0,1fr)}.st-cycle-composition{padding:12px}}
